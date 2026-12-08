@@ -1,3 +1,4 @@
+
 document.querySelectorAll("[data-vote-widget]").forEach((widget) => {
     const countElement = widget.querySelector(".vote-count");
     const buttons = widget.querySelectorAll(".vote-button");

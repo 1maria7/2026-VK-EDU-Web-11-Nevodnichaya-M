@@ -23,11 +23,12 @@ node_modules/
 # Build artifacts
 dist/
 build/
-
-# Virtual environment
+# Virtual environments
 .venv/
+venv/
+# Django generated files
+/static/
+media/
 
-# Environment variables
+# Local environment variables
 .env
-.env.*
-!.env.example
