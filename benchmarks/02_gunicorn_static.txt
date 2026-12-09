@@ -1,0 +1,42 @@
+This is ApacheBench, Version 2.3 <$Revision$>
+Copyright 1996 Adam Twiss, Zeus Technology Ltd, http://www.zeustech.net/
+Licensed to The Apache Software Foundation, http://www.apache.org/
+
+Benchmarking wsgi (be patient)
+
+
+Server Software:        gunicorn
+Server Hostname:        wsgi
+Server Port:            8081
+
+Document Path:          /sample.html
+Document Length:        199 bytes
+
+Concurrency Level:      50
+Time taken for tests:   14.117 seconds
+Complete requests:      10000
+Failed requests:        0
+Total transferred:      3530000 bytes
+HTML transferred:       1990000 bytes
+Requests per second:    708.36 [#/sec] (mean)
+Time per request:       70.586 [ms] (mean)
+Time per request:       1.412 [ms] (mean, across all concurrent requests)
+Transfer rate:          244.19 [Kbytes/sec] received
+
+Connection Times (ms)
+              min  mean[+/-sd] median   max
+Connect:        0    0   0.1      0       2
+Processing:     3   70  23.4     61     225
+Waiting:        3   70  23.4     61     225
+Total:          5   70  23.4     61     225
+
+Percentage of the requests served within a certain time (ms)
+  50%     61
+  66%     66
+  75%     70
+  80%     77
+  90%     97
+  95%    116
+  98%    155
+  99%    174
+ 100%    225 (longest request)
