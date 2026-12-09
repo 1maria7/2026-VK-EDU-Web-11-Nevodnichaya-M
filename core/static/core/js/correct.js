@@ -17,89 +17,129 @@
             : null;
     }
 
-    document.querySelectorAll("[data-correct-widget]").forEach((widget) => {
-        const checkbox = widget.querySelector(
-            "[data-correct-checkbox]"
-        );
-        const errorElement = widget.querySelector(
-            "[data-correct-error]"
-        );
-        const correctUrl = widget.dataset.correctUrl;
+    const savedStates = new WeakMap();
 
-        if (!checkbox || !errorElement) {
-            return;
-        }
+    function initCorrectWidgets() {
+        const widgets = document.querySelectorAll("[data-correct-widget]");
 
-        let savedState = checkbox.checked;
-
-        function showError(message) {
-            errorElement.textContent = message;
-            errorElement.hidden = false;
-        }
-
-        checkbox.addEventListener("change", async () => {
-            errorElement.textContent = "";
-            errorElement.hidden = true;
-
-            const csrfToken = getCsrfToken();
-
-            if (!csrfToken || !correctUrl) {
-                checkbox.checked = savedState;
-                showError("Cannot send request. Refresh the page.");
+        widgets.forEach((widget) => {
+            if (widget.dataset.correctInitialized === "true") {
                 return;
             }
 
-            checkbox.disabled = true;
+            widget.dataset.correctInitialized = "true";
+            const checkbox = widget.querySelector(
+                "[data-correct-checkbox]"
+            );
+            const errorElement = widget.querySelector(
+                "[data-correct-error]"
+            );
+            const correctUrl = widget.dataset.correctUrl;
 
-            try {
-                const response = await fetch(correctUrl, {
-                    method: "POST",
-                    credentials: "same-origin",
-                    headers: {
-                        "X-CSRFToken": csrfToken,
-                        "Content-Type": "application/x-www-form-urlencoded",
-                        "Accept": "application/json",
-                    },
-                    body: new URLSearchParams({
-                        question_id: widget.dataset.questionId,
-                        is_correct: checkbox.checked ? "true" : "false",
-                    }),
+            if (!checkbox || !errorElement) {
+                return;
+            }
+
+            savedStates.set(checkbox, checkbox.checked);
+
+
+
+            function showError(message) {
+                errorElement.textContent = message;
+                errorElement.hidden = false;
+            }
+
+            checkbox.addEventListener("change", async () => {
+                const relatedCheckboxes = Array.from(
+                    document.querySelectorAll("[data-correct-widget]")
+                )
+                    .filter(
+                        (item) =>
+                            item.dataset.questionId === widget.dataset.questionId
+                    )
+                    .map(
+                        (item) =>
+                            item.querySelector("[data-correct-checkbox]")
+                    )
+                    .filter(Boolean);
+                errorElement.textContent = "";
+                errorElement.hidden = true;
+
+                const csrfToken = getCsrfToken();
+
+                if (!csrfToken || !correctUrl) {
+                    checkbox.checked = savedStates.get(checkbox);
+                    showError("Cannot send request. Refresh the page.");
+                    return;
+                }
+
+                relatedCheckboxes.forEach((item) => {
+                    item.disabled = true;
                 });
 
-                const data = await response.json().catch(() => ({}));
+                try {
+                    const response = await fetch(correctUrl, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: {
+                            "X-CSRFToken": csrfToken,
+                            "Content-Type": "application/x-www-form-urlencoded",
+                            "Accept": "application/json",
+                        },
+                        body: new URLSearchParams({
+                            question_id: widget.dataset.questionId,
+                            is_correct: checkbox.checked ? "true" : "false",
+                        }),
+                    });
 
-                if (!response.ok) {
-                    let message = data.error;
+                    const data = await response.json().catch(() => ({}));
 
-                    if (!message && data.errors) {
-                        message = Object.values(data.errors)
-                            .flat()
-                            .map((error) => error.message)
-                            .join(" ");
+                    if (!response.ok) {
+                        let message = data.error;
+
+                        if (!message && data.errors) {
+                            message = Object.values(data.errors)
+                                .flat()
+                                .map((error) => error.message)
+                                .join(" ");
+                        }
+
+                        throw new Error(
+                            message || `Request failed (HTTP ${response.status}).`
+                        );
                     }
 
-                    throw new Error(
-                        message || `Request failed (HTTP ${response.status}).`
+                    if (typeof data.is_correct !== "boolean") {
+                        throw new Error("Invalid server response.");
+                    }
+
+                    if (data.is_correct) {
+                        relatedCheckboxes.forEach((item) => {
+                            item.checked = item === checkbox;
+                            savedStates.set(item, item.checked);
+                        });
+                    } else {
+                        checkbox.checked = false;
+                        savedStates.set(checkbox, false);
+                    }
+
+                } catch (error) {
+                    checkbox.checked = savedStates.get(checkbox);
+
+                    showError(
+                        error.message || "Failed to update correct answer."
                     );
+
+                } finally {
+                    relatedCheckboxes.forEach((item) => {
+                        item.disabled = false;
+                    });
                 }
-
-                if (typeof data.is_correct !== "boolean") {
-                    throw new Error("Invalid server response.");
-                }
-
-                checkbox.checked = data.is_correct;
-                savedState = data.is_correct;
-
-            } catch (error) {
-                checkbox.checked = savedState;
-
-                showError(
-                    error.message || "Failed to update correct answer."
-                );
-
-            } finally {
-                checkbox.disabled = false;
-            }
+            });
         });
-    });
+    }
+
+    initCorrectWidgets();
+
+    document.addEventListener("answers:updated", initCorrectWidgets);
 })();

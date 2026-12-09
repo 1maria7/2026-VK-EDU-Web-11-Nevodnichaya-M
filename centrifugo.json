@@ -1,0 +1,21 @@
+{
+    "client": {
+        "allowed_origins": [
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "http://localhost:8001",
+            "http://127.0.0.1:8001",
+            "http://localhost",
+            "http://127.0.0.1"
+        ]
+    },
+    "channel": {
+        "namespaces": [
+            {
+                "name": "questions",
+                "allow_subscribe_for_client": true,
+                "allow_subscribe_for_anonymous": true
+            }
+        ]
+    }
+}

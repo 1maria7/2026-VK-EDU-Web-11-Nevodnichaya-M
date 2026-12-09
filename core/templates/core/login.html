@@ -5,10 +5,23 @@
 {% block main_class %}container flex-grow-1{% endblock %}
 
 {% block heading %}
-    <h1>Log In</h1>
+    {% if user.is_authenticated %}
+        <h1>Log Out</h1>
+    {% else %}
+        <h1>Log In</h1>
+    {% endif %}
 {% endblock %}
 
 {% block content %}
+    {% if user.is_authenticated %}
+        <form action="{% url 'core:logout' %}" method="post">
+            {% csrf_token %}
+
+            <button type="submit" class="btn btn-outline-primary">
+                Log out
+            </button>
+        </form>
+    {% else %}
         <div class="row">
             <div class="col-12">
                 <form class="col-12" method="post">
@@ -92,4 +105,5 @@
             </form>
         </div>
     </div>
+    {% endif %}
 {% endblock %}

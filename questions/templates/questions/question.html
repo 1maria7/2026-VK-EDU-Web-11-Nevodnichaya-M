@@ -30,53 +30,18 @@
                         {% endif %}
                     </div>
 
-                    <div class="vote-widget d-flex flex-column align-items-center gap-1"
-                         data-vote-widget
-                         data-count="{{ question.rating }}"
-                        data-vote-url="{% url 'questions:vote_question' question_id=question.id %}"
-                        {% if not request.user.is_authenticated %}
-                            title="Log in to vote"
-                        {% elif question.user_vote %}
-                            title="You have already voted"
-                        {% endif %}>
-
-                        <button
-                            type="button"
-                            class="btn btn-sm btn-outline-success vote-button"
-                            data-vote="up"
-                            aria-label="Like"
-                            aria-pressed="{% if question.user_vote == 1 %}true{% else %}false{% endif %}"
-                            {% if not request.user.is_authenticated or question.user_vote %}
-                                disabled
-                            {% endif %}
-                        >▲</button>
-
-                        <span class="vote-count" aria-live="polite">
-                            {{ question.rating }}
-                        </span>
-
-                        <button
-                            type="button"
-                            class="btn btn-sm btn-outline-danger vote-button"
-                            data-vote="down"
-                            aria-label="Dislike"
-                            aria-pressed="{% if question.user_vote == -1 %}true{% else %}false{% endif %}"
-                            {% if not request.user.is_authenticated or question.user_vote %}
-                                disabled
-                            {% endif %}
-                        >▼</button>
-                    </div>
+                    {% include 'questions/includes/vote_widget.html' with obj=question object_type="question" %}
                 </div>
 
                 <div class="flex-grow-1 d-flex flex-column"
                      style="min-width: 0;">
-                    <h2 class="card-title d-flex ms-2">
+                    <h2 class="card-title ms-2">
                         {{ question.title }}
                     </h2>
 
                     <p class="text-muted small ms-2 mb-2">
                         Created: {{ question.created_at }} ·
-                        <a href="#answers">
+                        <a href="#answers" id="answers-count">
                             Answers: {{ question.answers_count }}
                         </a>
                     </p>
@@ -111,18 +76,23 @@
         Answers
     </h2>
 
+    <div id="answers-realtime"
+        data-question-id="{{ question.id }}"
+        data-page="{{ page_obj.number }}"
+        data-centrifugo-url="{{ centrifugo_ws_url }}"
+        data-centrifugo-token="{{ centrifugo_token }}">
 
-    {% for answer in answers %}
-        <div id="answer-{{ answer.id }}">
-            {% include 'questions/includes/answer_card.html' %}
+        <div id="new-answer-alert"
+            class="alert alert-info"
+            role="status"
+            hidden>
+            A new answer has been added.
         </div>
-    {% empty %}
-        <p class="alert alert-info">No answers</p>
-    {% endfor %}
 
-
-    {% include 'core/includes/pagination.html' %}
-
+        <div id="answers-content">
+            {% include 'questions/includes/answers_list.html' %}
+        </div>
+    </div>
     <hr>
 
     <form action="{% url 'questions:question' question_id=question.id %}"
@@ -190,4 +160,8 @@
             </button>
         </div>
     </form>
+{% endblock %}
+{% block scripts %}
+    <script src="{% static 'core/js/vendor/centrifuge.js' %}" defer></script>
+    <script src="{% static 'core/js/answers-realtime.js' %}" defer></script>
 {% endblock %}
