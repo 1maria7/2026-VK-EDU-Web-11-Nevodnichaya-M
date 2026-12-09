@@ -2,7 +2,6 @@ import re
 
 from django import forms
 from django.db import transaction
-from django.db.models import F
 
 from .models import (
     Answer,
@@ -61,6 +60,11 @@ class QuestionForm(forms.ModelForm):
                 "Tags must not be empty."
             )
 
+        if len(tags) > 3:
+            raise forms.ValidationError(
+                "You can add at most 3 tags."
+            )
+
         for tag in tags:
             if not re.fullmatch(r"[a-z0-9-]+", tag):
                 raise forms.ValidationError(
@@ -80,7 +84,6 @@ class QuestionForm(forms.ModelForm):
             )
 
         return tags
-
     @transaction.atomic
     def save(self, commit=True):
         if self.author is None or not self.author.is_authenticated:
@@ -145,112 +148,69 @@ class AnswerForm(forms.ModelForm):
         if commit:
             answer.save()
 
-            Question.objects.filter(
-                pk=self.question.pk
-            ).update(
-                answers_count=F("answers_count") + 1
-            )
-
         return answer
 
-class QuestionLikeForm(forms.ModelForm):
-    class Meta:
-        model = QuestionLike
-        fields = ("value",)
+class VoteForm(forms.Form):
+    value = forms.TypedChoiceField(
+        choices=(
+            (1, "Like"),
+            (-1, "Dislike"),
+            (0, "Cancel vote"),
+        ),
+        coerce=int,
+        required=True,
+    )
+
+    def __init__(self, *args, user=None, target=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.target = target
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        if self.user is None or not self.user.is_authenticated:
+            raise forms.ValidationError(
+                "Log in to vote."
+            )
+
+        if self.target is None:
+            raise forms.ValidationError(
+                "Voting object is required."
+            )
+
+        return cleaned_data
+
+    def save(self):
+        return self.vote_manager.set_vote(
+            target=self.target,
+            user=self.user,
+            value=self.cleaned_data["value"],
+        )
+
+
+class QuestionLikeForm(VoteForm):
+    vote_manager = QuestionLike.objects
 
     def __init__(self, *args, user=None, question=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.user = user
-        self.question = question
-
-    def clean(self):
-        cleaned_data = super().clean()
-
-        if self.user is None or not self.user.is_authenticated:
-            raise forms.ValidationError(
-                "Log in to vote."
-            )
-
-        if self.question is None:
-            raise forms.ValidationError(
-                "Question is required."
-            )
-
-        if QuestionLike.objects.filter(
-            user=self.user,
-            question=self.question,
-        ).exists():
-            raise forms.ValidationError(
-                "You have already voted for this question."
-            )
-
-        return cleaned_data
-
-    @transaction.atomic
-    def save(self, commit=True):
-        like = super().save(commit=False)
-        like.user = self.user
-        like.question = self.question
-
-        if commit:
-            like.save()
-            Question.objects.filter(
-                pk=self.question.pk
-            ).update(
-                rating=F("rating") + like.value
-            )
-
-        return like
+        super().__init__(
+            *args,
+            user=user,
+            target=question,
+            **kwargs,
+        )
 
 
-class AnswerLikeForm(forms.ModelForm):
-    class Meta:
-        model = AnswerLike
-        fields = ("value",)
+class AnswerLikeForm(VoteForm):
+    vote_manager = AnswerLike.objects
 
     def __init__(self, *args, user=None, answer=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.user = user
-        self.answer = answer
-
-    def clean(self):
-        cleaned_data = super().clean()
-
-        if self.user is None or not self.user.is_authenticated:
-            raise forms.ValidationError(
-                "Log in to vote."
-            )
-
-        if self.answer is None:
-            raise forms.ValidationError(
-                "Answer is required."
-            )
-
-        if AnswerLike.objects.filter(
-            user=self.user,
-            answer=self.answer,
-        ).exists():
-            raise forms.ValidationError(
-                "You have already voted for this answer."
-            )
-
-        return cleaned_data
-
-    @transaction.atomic
-    def save(self, commit=True):
-        like = super().save(commit=False)
-        like.user = self.user
-        like.answer = self.answer
-
-        if commit:
-            like.save()
-            Answer.objects.filter(
-                pk=self.answer.pk
-            ).update(
-                rating=F("rating") + like.value
-            )
-
-        return like
+        super().__init__(
+            *args,
+            user=user,
+            target=answer,
+            **kwargs,
+        )
 
 
 class CorrectAnswerForm(forms.ModelForm):
@@ -284,6 +244,7 @@ class CorrectAnswerForm(forms.ModelForm):
                 "Answer is required."
             )
 
+
         question_id = self.data.get("question_id")
 
         if not question_id or str(self.answer.question_id) != str(question_id):
@@ -300,5 +261,9 @@ class CorrectAnswerForm(forms.ModelForm):
             raise forms.ValidationError(
                 "Only the question author can mark correct answers."
             )
-
         return cleaned_data
+    def save(self):
+        return Answer.objects.set_correct(
+            answer=self.answer,
+            is_correct=self.cleaned_data["is_correct"],
+        )

@@ -9,9 +9,6 @@
     <title>{% block title %}AskPupkin{% endblock %}</title>
 
     <link rel="stylesheet" href="{% static 'core/css/bootstrap.min.css' %}">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'core/css/style.css' %}">
 </head>
 <body>
@@ -21,11 +18,26 @@
             <a href="{% url 'questions:index' %}" class="site-logo">
                 AskPupkin
             </a>
-            <form class="header-search" action="{% url 'questions:index' %}" method="get">
+            <form class="header-search position-relative"
+                id="header-search"
+                action="{% url 'questions:index' %}"
+                method="get"
+                data-search-url="{% url 'questions:search' %}">
+
                 <input type="search" name="q" class="form-control"
-                       placeholder="Search" aria-label="Search"
-                       value="{{ request.GET.q|default:'' }}">
+                    id="search-input"
+                    placeholder="Search" aria-label="Search"
+                    autocomplete="off"
+                    value="{{ request.GET.q|default:'' }}">
+
                 <button class="btn btn-outline-primary" type="submit">Search</button>
+
+                <div id="search-results"
+                    class="list-group position-absolute top-100 start-0 w-100 shadow"
+                    style="z-index: 1050;"
+                    aria-live="polite"
+                    hidden>
+                </div>
             </form>
             {% if request.user.is_authenticated %}
                 <a href="{% url 'questions:ask' %}"
@@ -50,7 +62,7 @@
         <main class="{% block main_class %}container{% endblock %}">
             <div class="row">
             {% block page_heading %}
-                <div class="d-flex align-items-center gap-2 mb-3 mt-4 text-base">
+                <div class="page-heading d-flex flex-wrap align-items-center gap-2 mb-3 mt-4 text-base">
                     {% block heading %}
                         <h1>Name</h1>
                     {% endblock %}
@@ -66,56 +78,28 @@
             <aside class="col-12 col-md-4">
 
                 <h2 class="fs-2 fw-semibold text-base">Popular tags</h2>
-                        <div class="font-monospace" style="margin-top: 20px; margin-bottom: 20px;">
-                            <div class="popular-tags" aria-label="Popular tags">
-                                <a
-                                    href="{% url 'questions:tag' tag_name='perl' %}"
-                                    class="link-danger link-underline-opacity-0"
-                                >perl</a>
 
-                                <a
-                                    href="{% url 'questions:tag' tag_name='python' %}"
-                                    class="link-primary link-underline-opacity-0"
-                                >python</a>
+                <div class="font-monospace" style="margin-top: 20px; margin-bottom: 20px;">
+                    <div class="popular-tags text-break" aria-label="Popular tags">
+                        {% for tag in popular_tags %}
+                            <a
+                                href="{% url 'questions:tag' tag_name=tag.name %}"
+                                class="{% cycle 'link-danger' 'link-primary' 'link-dark' 'link-success' 'link-secondary' %} link-underline-opacity-0"
+                            >{{ tag.name }}</a>
+                        {% empty %}
+                            <span class="text-muted fs-6">No popular tags yet.</span>
+                        {% endfor %}
+                    </div>
+                </div>
 
-                                <a
-                                    href="{% url 'questions:tag' tag_name='TechnoPark' %}"
-                                    class="link-dark link-underline-opacity-0"
-                                >TechnoPark</a>
-
-                                <a
-                                    href="{% url 'questions:tag' tag_name='MySQL' %}"
-                                    class="link-success link-underline-opacity-0"
-                                >MySQL</a>
-
-                                <a
-                                    href="{% url 'questions:tag' tag_name='django' %}"
-                                    class="link-secondary link-underline-opacity-0"
-                                >django</a>
-
-                                <a
-                                    href="{% url 'questions:tag' tag_name='Mail.Ru' %}"
-                                    class="link-underline-opacity-0" style="color: #6f42c1; text-decoration: none;"
-                                >Mail.Ru</a>
-
-                                <a
-                                    href="{% url 'questions:tag' tag_name='Voloshin' %}"
-                                    class="link-underline-opacity-0" style="color: #fd7e14; text-decoration: none;"
-                                >Voloshin</a>
-
-                                <a
-                                    href="{% url 'questions:tag' tag_name='Firefox' %}"
-                                    class="link-danger link-underline-opacity-0"
-                                >Firefox</a>
-                            </div>
-                        </div>
                 <h2 class="text-base fs-2 fw-semibold">Best Members</h2>
-                <div class="list-group font-monospace ">
-                    <a href="{% url 'core:profile' %}">Mr. Freeman</a>
-                    <a href="{% url 'core:profile' %}">Dr. House</a>
-                    <a href="{% url 'core:profile' %}">Bender</a>
-                    <a href="{% url 'core:profile' %}">Queen Victoria</a>
-                    <a href="{% url 'core:profile' %}">V. Pupkin</a>
+
+                <div class="list-group font-monospace text-break">
+                    {% for member in best_members %}
+                        <span>{{ member.name }}</span>
+                    {% empty %}
+                        <span class="text-muted">No best members yet.</span>
+                    {% endfor %}
                 </div>
 
             </aside>
@@ -129,5 +113,7 @@
     <script src="{% static 'core/js/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'core/js/vote.js' %}"></script>
     <script src="{% static 'core/js/correct.js' %}" defer></script>
+    <script src="{% static 'core/js/search.js' %}" defer></script>
+    {% block scripts %}{% endblock %}
 </body>
 </html>

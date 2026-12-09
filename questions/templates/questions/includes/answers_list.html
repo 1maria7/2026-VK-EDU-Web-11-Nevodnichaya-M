@@ -1,0 +1,9 @@
+{% for answer in answers %}
+    <div id="answer-{{ answer.id }}">
+        {% include 'questions/includes/answer_card.html' %}
+    </div>
+{% empty %}
+    <p class="alert alert-info">No answers</p>
+{% endfor %}
+
+{% include 'core/includes/pagination.html' %}

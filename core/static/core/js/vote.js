@@ -17,115 +17,134 @@ function getCsrfToken() {
 }
 
 
-document.querySelectorAll("[data-vote-widget]").forEach((widget) => {
-    const countElement = widget.querySelector(".vote-count");
-    const buttons = widget.querySelectorAll(".vote-button");
-    const voteUrl = widget.dataset.voteUrl;
+function initVoteWidgets() {
+    document.querySelectorAll("[data-vote-widget]").forEach((widget) => {
+        if (widget.dataset.voteInitialized === "true") {
+            return;
+        }
 
-    let isSubmitting = false;
-    let hasVoted = false;
+        widget.dataset.voteInitialized = "true";
+        const countElement = widget.querySelector(".vote-count");
+        const buttons = widget.querySelectorAll(".vote-button");
+        const voteUrl = widget.dataset.voteUrl;
 
-    const errorElement = document.createElement("div");
-    errorElement.className = "small text-danger text-center";
-    errorElement.setAttribute("role", "alert");
-    errorElement.hidden = true;
+        let isSubmitting = false;
+        let selectedVote = Number(widget.dataset.userVote || 0);
 
-    widget.appendChild(errorElement);
+        const errorElement = document.createElement("div");
+        errorElement.className = "small text-danger text-center";
+        errorElement.setAttribute("role", "alert");
+        errorElement.hidden = true;
 
-    function showError(message) {
-        errorElement.textContent = message;
-        errorElement.hidden = false;
-    }
+        widget.appendChild(errorElement);
 
-    buttons.forEach((button) => {
-        button.addEventListener("click", async () => {
-            if (button.disabled || isSubmitting || hasVoted) {
-                return;
-            }
+        function showError(message) {
+            errorElement.textContent = message;
+            errorElement.hidden = false;
+        }
 
-            errorElement.hidden = true;
-            errorElement.textContent = "";
+        function updateButtons() {
+            buttons.forEach((button) => {
+                const value = button.dataset.vote === "up" ? 1 : -1;
+                const isActive = selectedVote === value;
 
-            const csrfToken = getCsrfToken();
-
-            if (!csrfToken) {
-                showError("CSRF token not found. Refresh the page.");
-                return;
-            }
-
-            if (!voteUrl) {
-                showError("Voting URL not found.");
-                return;
-            }
-
-            const value = button.dataset.vote === "up" ? 1 : -1;
-
-            isSubmitting = true;
-
-            buttons.forEach((item) => {
-                item.disabled = true;
+                button.classList.toggle("active", isActive);
+                button.setAttribute("aria-pressed", String(isActive));
             });
+        }
 
-            try {
-                const response = await fetch(voteUrl, {
-                    method: "POST",
-                    credentials: "same-origin",
-                    headers: {
-                        "X-CSRFToken": csrfToken,
-                        "Content-Type": "application/x-www-form-urlencoded",
-                        "Accept": "application/json",
-                    },
-                    body: new URLSearchParams({
-                        value: String(value),
-                    }),
-                });
+        updateButtons();
 
-                const data = await response.json().catch(() => ({}));
-
-                if (!response.ok) {
-                    let message = data.error;
-
-                    if (!message && data.errors) {
-                        message = Object.values(data.errors)
-                            .flat()
-                            .map((error) => error.message)
-                            .join(" ");
-                    }
-
-                    throw new Error(
-                        message || `Voting failed (HTTP ${response.status}).`
-                    );
+        buttons.forEach((button) => {
+            button.addEventListener("click", async () => {
+                if (button.disabled || isSubmitting) {
+                    return;
                 }
 
-                if (typeof data.rating !== "number") {
-                    throw new Error("Invalid server response.");
+                errorElement.hidden = true;
+                errorElement.textContent = "";
+
+                const csrfToken = getCsrfToken();
+
+                if (!csrfToken) {
+                    showError("CSRF token not found. Refresh the page.");
+                    return;
                 }
 
-                countElement.textContent = data.rating;
-                widget.dataset.count = String(data.rating);
+                if (!voteUrl) {
+                    showError("Voting URL not found.");
+                    return;
+                }
 
-                hasVoted = true;
+                const clickedVote = button.dataset.vote === "up" ? 1 : -1;
+                const value = selectedVote === clickedVote ? 0 : clickedVote;
 
-                button.classList.add("active");
-                button.setAttribute("aria-pressed", "true");
+                isSubmitting = true;
 
                 buttons.forEach((item) => {
                     item.disabled = true;
-                    item.title = "You have already voted";
                 });
 
-            } catch (error) {
-                showError(error.message || "Voting failed.");
+                try {
+                    const response = await fetch(voteUrl, {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: {
+                            "X-CSRFToken": csrfToken,
+                            "Content-Type": "application/x-www-form-urlencoded",
+                            "Accept": "application/json",
+                        },
+                        body: new URLSearchParams({
+                            value: String(value),
+                        }),
+                    });
 
-            } finally {
-                isSubmitting = false;
+                    const data = await response.json().catch(() => ({}));
 
-                if (!hasVoted) {
+                    if (!response.ok) {
+                        let message = data.error;
+
+                        if (!message && data.errors) {
+                            message = Object.values(data.errors)
+                                .flat()
+                                .map((error) => error.message)
+                                .join(" ");
+                        }
+
+                        throw new Error(
+                            message || `Voting failed (HTTP ${response.status}).`
+                        );
+                    }
+
+                    if (
+                        typeof data.rating !== "number" ||
+                        ![-1, 0, 1].includes(data.user_vote)
+                    ) {
+                        throw new Error("Invalid server response.");
+                    }
+
+                    countElement.textContent = data.rating;
+                    widget.dataset.count = String(data.rating);
+
+                    selectedVote = data.user_vote;
+                    widget.dataset.userVote = String(selectedVote);
+
+                    updateButtons();
+
+                } catch (error) {
+                    showError(error.message || "Voting failed.");
+
+                } finally {
+                    isSubmitting = false;
+
                     buttons.forEach((item) => {
                         item.disabled = false;
                     });
                 }
-            }
+            });
         });
     });
-});
+}
+initVoteWidgets();
+
+document.addEventListener("answers:updated", initVoteWidgets);

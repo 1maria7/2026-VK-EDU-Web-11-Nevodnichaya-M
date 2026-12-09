@@ -1,7 +1,8 @@
+from django.template.loader import render_to_string
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
-from django.db import IntegrityError
-from django.db.models import Q
+from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.csrf import csrf_failure as default_csrf_failure
@@ -10,55 +11,33 @@ from core.pagination import paginate
 
 from .forms import AnswerForm, AnswerLikeForm, CorrectAnswerForm, QuestionForm, QuestionLikeForm
 from .models import Answer, AnswerLike, Question, QuestionLike, Tag
+from .tasks import notify_new_answer, send_new_answer_email
+from .centrifugo import get_connection_token
 
-def add_vote_state(objects, user, like_model, target_field):
-    objects = list(objects)
+QUESTIONS_PER_PAGE = 20
+ANSWERS_PER_PAGE = 30
 
-    for obj in objects:
-        obj.user_vote = None
 
-    if not user.is_authenticated or not objects:
-        return objects
-
-    object_ids = [obj.pk for obj in objects]
-
-    votes = dict(
-        like_model.objects.filter(
-            user=user,
-            **{f"{target_field}_id__in": object_ids},
-        ).values_list(
-            f"{target_field}_id",
-            "value",
-        )
-    )
-
-    for obj in objects:
-        obj.user_vote = votes.get(obj.pk)
-    return objects
 
 def index(request):
-    page_obj = paginate(Question.objects.newest(), request)
+    page_obj = paginate(Question.objects.newest(), request,  per_page=QUESTIONS_PER_PAGE)
 
     return render(request, "questions/index.html", {
-        "questions": add_vote_state(
+        "questions": QuestionLike.objects.add_vote_state(
             page_obj.object_list,
             request.user,
-            QuestionLike,
-            "question",
         ),
         "page_obj": page_obj,
     })
 
 
 def hot(request):
-    page_obj = paginate(Question.objects.hot(), request)
+    page_obj = paginate(Question.objects.hot(), request,  per_page=QUESTIONS_PER_PAGE)
 
     return render(request, "questions/hot.html", {
-        "questions": add_vote_state(
+        "questions": QuestionLike.objects.add_vote_state(
             page_obj.object_list,
             request.user,
-            QuestionLike,
-            "question",
         ),
         "page_obj": page_obj,
     })
@@ -70,14 +49,13 @@ def tag(request, tag_name):
     page_obj = paginate(
         Question.objects.by_tag(tag_obj.name),
         request,
+        per_page=QUESTIONS_PER_PAGE,
     )
 
     return render(request, "questions/tag.html", {
-        "questions": add_vote_state(
+        "questions": QuestionLike.objects.add_vote_state(
             page_obj.object_list,
             request.user,
-            QuestionLike,
-            "question",
         ),
         "page_obj": page_obj,
         "tag_name": tag_obj.name,
@@ -105,17 +83,18 @@ def question(request, question_id):
     if request.method == "POST" and answer_form.is_valid():
         answer = answer_form.save()
 
-        answer_position = Answer.objects.filter(
-            question=question_obj,
-        ).filter(
-            Q(created_at__lt=answer.created_at)
-            | Q(
-                created_at=answer.created_at,
-                pk__lte=answer.pk,
-            )
-        ).count()
+        transaction.on_commit(
+            lambda: notify_new_answer.delay(question_obj.pk, answer.pk)
+        )
 
-        page_number = (answer_position - 1) // 3 + 1
+        transaction.on_commit(
+            lambda: send_new_answer_email.delay(answer.pk)
+        )
+
+        page_number = Answer.objects.page_for_answer(
+            answer,
+            per_page=ANSWERS_PER_PAGE,
+        )
 
         return redirect(
             f"{question_obj.get_absolute_url()}"
@@ -125,26 +104,74 @@ def question(request, question_id):
     page_obj = paginate(
         Answer.objects.for_question(question_obj),
         request,
-        per_page=3,
+        per_page=ANSWERS_PER_PAGE,
     )
 
-    add_vote_state(
+    answers = AnswerLike.objects.add_vote_state(
+        page_obj.object_list,
+        request.user,
+    )
+
+    if request.method == "GET" and request.GET.get("answers_only") == "1":
+        html = render_to_string(
+            "questions/includes/answers_list.html",
+            {
+                "question": question_obj,
+                "answers": answers,
+                "page_obj": page_obj,
+            },
+            request=request,
+        )
+
+        new_answer_html = ""
+
+        try:
+            answer_id = int(request.GET.get("answer_id", ""))
+        except ValueError:
+            answer_id = None
+
+        if (
+            page_obj.number == 1
+            and answer_id
+            and not any(answer.pk == answer_id for answer in answers)
+        ):
+            new_answer = Answer.objects.for_question(
+                question_obj
+            ).filter(pk=answer_id).first()
+
+            if new_answer is not None:
+                AnswerLike.objects.add_vote_state(
+                    [new_answer],
+                    request.user,
+                )
+
+                new_answer_html = render_to_string(
+                    "questions/includes/answer_card.html",
+                    {
+                        "question": question_obj,
+                        "answer": new_answer,
+                    },
+                    request=request,
+                )
+
+        return JsonResponse({
+            "html": html,
+            "answers_count": question_obj.answers_count,
+            "new_answer_html": new_answer_html,
+        })
+
+    QuestionLike.objects.add_vote_state(
         [question_obj],
         request.user,
-        QuestionLike,
-        "question",
     )
 
     return render(request, "questions/question.html", {
         "question": question_obj,
-        "answers": add_vote_state(
-            page_obj.object_list,
-            request.user,
-            AnswerLike,
-            "answer",
-        ),
+        "answers": answers,
         "page_obj": page_obj,
         "answer_form": answer_form,
+        "centrifugo_token": get_connection_token(request.user),
+        "centrifugo_ws_url": settings.CENTRIFUGO_WS_URL,
     })
 
 
@@ -178,10 +205,13 @@ def vote_question(request, question_id):
             status=401,
         )
 
-    question_obj = get_object_or_404(
-        Question,
-        pk=question_id,
-    )
+    try:
+        question_obj = Question.objects.get(pk=question_id)
+    except Question.DoesNotExist:
+        return JsonResponse(
+            {"error": "Question not found."},
+            status=404,
+        )
 
     form = QuestionLikeForm(
         request.POST,
@@ -196,22 +226,16 @@ def vote_question(request, question_id):
         )
 
     try:
-        form.save()
+        rating = form.save()
     except IntegrityError:
         return JsonResponse(
-            {
-                "error": (
-                    "You have already voted "
-                    "for this question."
-                )
-            },
+            {"error": "Failed to save vote. Try again."},
             status=409,
         )
 
-    question_obj.refresh_from_db(fields=["rating"])
-
     return JsonResponse({
-        "rating": question_obj.rating,
+        "rating": rating,
+        "user_vote": form.cleaned_data["value"],
     })
 
 
@@ -229,10 +253,13 @@ def vote_answer(request, answer_id):
             status=401,
         )
 
-    answer_obj = get_object_or_404(
-        Answer,
-        pk=answer_id,
-    )
+    try:
+        answer_obj = Answer.objects.get(pk=answer_id)
+    except Answer.DoesNotExist:
+        return JsonResponse(
+            {"error": "Answer not found."},
+            status=404,
+        )
 
     form = AnswerLikeForm(
         request.POST,
@@ -247,22 +274,16 @@ def vote_answer(request, answer_id):
         )
 
     try:
-        form.save()
+        rating = form.save()
     except IntegrityError:
         return JsonResponse(
-            {
-                "error": (
-                    "You have already voted "
-                    "for this answer."
-                )
-            },
+            {"error": "Failed to save vote. Try again."},
             status=409,
         )
 
-    answer_obj.refresh_from_db(fields=["rating"])
-
     return JsonResponse({
-        "rating": answer_obj.rating,
+        "rating": rating,
+        "user_vote": form.cleaned_data["value"],
     })
 
 
@@ -280,10 +301,15 @@ def set_correct_answer(request, answer_id):
             status=401,
         )
 
-    answer_obj = get_object_or_404(
-        Answer.objects.select_related("question"),
-        pk=answer_id,
-    )
+    try:
+        answer_obj = Answer.objects.select_related(
+            "question"
+        ).get(pk=answer_id)
+    except Answer.DoesNotExist:
+        return JsonResponse(
+            {"error": "Answer not found."},
+            status=404,
+        )
 
     if answer_obj.question.author_id != request.user.pk:
         return JsonResponse(
@@ -315,7 +341,24 @@ def set_correct_answer(request, answer_id):
         "is_correct": answer.is_correct,
     })
 
+def search(request):
+    query = request.GET.get("q", "").strip()
 
+    if not query:
+        return JsonResponse({"results": []})
+
+    questions = Question.objects.search(query)[:10]
+
+    return JsonResponse({
+        "results": [
+            {
+                "id": question.pk,
+                "title": question.title,
+                "url": question.get_absolute_url(),
+            }
+            for question in questions
+        ],
+    })
 def csrf_failure(request, reason=""):
     ajax_views = {
         "questions:vote_question",
