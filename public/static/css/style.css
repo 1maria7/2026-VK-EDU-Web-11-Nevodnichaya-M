@@ -1,3 +1,10 @@
+@font-face {
+    font-family: "Playfair Display";
+    src: url("../fonts/PlayfairDisplay.ttf") format("truetype");
+    font-style: normal;
+    font-weight: 400 900;
+    font-display: swap;
+}
 body {
     font-family: 'Playfair Display', serif;
 

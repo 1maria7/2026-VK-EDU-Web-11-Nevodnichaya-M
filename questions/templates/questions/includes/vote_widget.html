@@ -1,0 +1,39 @@
+<div class="vote-widget d-flex flex-column align-items-center gap-1"
+    data-vote-widget
+    data-count="{{ obj.rating }}"
+    data-user-vote="{{ obj.user_vote|default_if_none:'0' }}"
+    {% if object_type == "question" %}
+        data-vote-url="{% url 'questions:vote_question' question_id=obj.id %}"
+    {% elif object_type == "answer" %}
+        data-vote-url="{% url 'questions:vote_answer' answer_id=obj.id %}"
+    {% endif %}
+    {% if not request.user.is_authenticated %}
+        title="Log in to vote"
+    {% endif %}>
+
+    <button
+        type="button"
+        class="btn btn-sm btn-outline-success vote-button {% if obj.user_vote == 1 %}active{% endif %}"
+        data-vote="up"
+        aria-label="Like"
+        aria-pressed="{% if obj.user_vote == 1 %}true{% else %}false{% endif %}"
+        {% if not request.user.is_authenticated %}
+            disabled
+        {% endif %}
+    >▲</button>
+
+    <span class="vote-count" aria-live="polite">
+        {{ obj.rating }}
+    </span>
+
+    <button
+        type="button"
+        class="btn btn-sm btn-outline-danger vote-button {% if obj.user_vote == -1 %}active{% endif %}"
+        data-vote="down"
+        aria-label="Dislike"
+        aria-pressed="{% if obj.user_vote == -1 %}true{% else %}false{% endif %}"
+        {% if not request.user.is_authenticated %}
+            disabled
+        {% endif %}
+    >▼</button>
+</div>

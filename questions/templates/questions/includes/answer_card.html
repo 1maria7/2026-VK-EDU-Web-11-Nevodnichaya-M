@@ -19,42 +19,7 @@
                     {% endif %}
                 </div>
 
-                <div class="vote-widget d-flex flex-column align-items-center gap-1"
-                    data-vote-widget
-                    data-count="{{ answer.rating }}"
-                    data-vote-url="{% url 'questions:vote_answer' answer_id=answer.id %}"
-                    {% if not request.user.is_authenticated %}
-                        title="Log in to vote"
-                    {% elif answer.user_vote %}
-                        title="You have already voted"
-                    {% endif %}>
-
-                    <button
-                        type="button"
-                        class="btn btn-sm btn-outline-success vote-button"
-                        data-vote="up"
-                        aria-label="Like"
-                        aria-pressed="{% if answer.user_vote == 1 %}true{% else %}false{% endif %}"
-                        {% if not request.user.is_authenticated or answer.user_vote %}
-                            disabled
-                        {% endif %}
-                    >▲</button>
-
-                    <span class="vote-count" aria-live="polite">
-                        {{ answer.rating }}
-                    </span>
-
-                    <button
-                        type="button"
-                        class="btn btn-sm btn-outline-danger vote-button"
-                        data-vote="down"
-                        aria-label="Dislike"
-                        aria-pressed="{% if answer.user_vote == -1 %}true{% else %}false{% endif %}"
-                        {% if not request.user.is_authenticated or answer.user_vote %}
-                            disabled
-                        {% endif %}
-                    >▼</button>
-                </div>
+                {% include 'questions/includes/vote_widget.html' with obj=answer object_type="answer" %}
             </div>
 
             <div class="flex-grow-1 d-flex flex-column" style="min-width: 0;">

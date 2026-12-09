@@ -17,7 +17,18 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-
+  redis:
+    image: redis:7.4
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
   web:
     build: .
     ports:
@@ -29,10 +40,58 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
     volumes:
       - .:/app
       - media_data:/app/media
-
+  worker:
+    build: .
+    command: celery -A application worker --loglevel=info
+    env_file:
+      - .env.docker
+    environment:
+      ENV_FILE: .env.docker
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+      - media_data:/app/media
+  beat:
+    build: .
+    command: celery -A application beat --loglevel=info
+    env_file:
+      - .env.docker
+    environment:
+      ENV_FILE: .env.docker
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - .:/app
+  centrifugo:
+    image: centrifugo/centrifugo:v6
+    command: centrifugo -c /centrifugo/config.json
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8005:8000"
+    volumes:
+      - ./centrifugo.json:/centrifugo/config.json:ro
+    environment:
+      CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY: ${CENTRIFUGO_CLIENT_TOKEN_HMAC_SECRET_KEY}
+      CENTRIFUGO_HTTP_API_KEY: ${CENTRIFUGO_HTTP_API_KEY}
+  maildev:
+    image: maildev/maildev:3.0.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1080:1080"
+      - "127.0.0.1:1025:1025"
 volumes:
   postgres_data:
   media_data:
+  redis_data:

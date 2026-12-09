@@ -17,7 +17,7 @@
         {% endif %}
 
         <div>
-            <div class="user-name">{{ user.username }}</div>
+            <div class="user-name">{{ user.first_name|default:user.username }}</div>
 
             <div class="user-actions">
                 <a href="{% url 'core:profile' %}">Settings</a>
